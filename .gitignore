@@ -1,0 +1,16 @@
+﻿.idea
+tests/__pycache__
+src/mifitness_analyzer/__pycache__
+src/mifitness_analyzer/analysis/__pycache__
+src/mifitness_analyzer/application/__pycache__
+src/mifitness_analyzer/core/__pycache__
+src/mifitness_analyzer/parsers/__pycache__
+src/mifitness_analyzer/reports/__pycache__
+src/mifitness_analyzer/services/__pycache__
+src/mifitness_analyzer/sports/__pycache__
+src/mifitness_analyzer/sports/swimming/__pycache__
+src/mifitness_analyzer.egg-info
+activity_detail.json
+hr_reconstructed.csv
+hr_reconstructed_fixed.csv
+swim_laps_reconstructed.csv

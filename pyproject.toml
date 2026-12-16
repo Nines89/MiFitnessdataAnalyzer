@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mifitness-analyzer"
+version = "0.1.0"
+description = "Modular analyzer for Mi Fitness activities"
+requires-python = ">=3.10"
+dependencies = [
+    "mi-fitness-sync",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project.scripts]
+mifitness-analyzer = "mifitness_analyzer.cli:main"
