@@ -99,7 +99,6 @@ def parse_swimming_records(
         candidates.append((offset, timestamp, flag))
         cursor = offset + record_size
         previous_timestamp = timestamp
-    logger.debug("Ultimi byte del segmento FDS: %s", data[-200:].hex(" "))
     records = []
 
     for i, (offset, timestamp, flag) in enumerate(candidates):
@@ -147,30 +146,11 @@ def parse_swimming_records(
         len(candidates),
     )
 
-    for index, (offset, timestamp, flag) in enumerate(candidates):
-        logger.debug(
-            "Record candidato %03d: offset=%d timestamp=%d flag=%d",
-            index + 1,
-            offset,
-            timestamp,
-            flag,
-        )
     if len(records) != segment.record_count:
         raise ValueError(
             f"Record individuati: {len(records)}; "
             f"record dichiarati: {segment.record_count}."
         )
-    for index, record in enumerate(records):
-        if record.flag != 1:
-            continue
-
-        logger.debug(
-            "Marker %d timestamp=%d raw=%s",
-            index + 1,
-            record.timestamp,
-            record.raw_data.hex(" "),
-        )
-
     return records
 
 

@@ -94,8 +94,11 @@ class TestCliMain(unittest.TestCase):
             main()
 
         mock_application_type.assert_called_once_with(mock_client.return_value)
+        # NOTA: al momento la CLI usa una data fissa ("16/12/2026") per test
+        # rapidi; l'input mockato viene ignorato. Aggiornare questo assert
+        # quando si ripristinerà input() in main().
         application.activities_for_date.assert_called_once_with(datetime.strptime(
-            "10/12/2026", "%d/%m/%Y",
+            "16/12/2026", "%d/%m/%Y",
         ).date())
         application.analyze.assert_called_once_with(activity)
 

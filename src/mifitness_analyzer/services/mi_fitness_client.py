@@ -136,9 +136,18 @@ class MiFitnessClient:
         self,
         source_activity,
         detail) -> bytes:
-        """Recupera il payload FDS sportivo già decifrato."""
+        """Recupera il payload FDS sportivo già decifrato.
 
-        service = self._client._fds_service
+        NOTA TECNICA: la libreria ``mi-fitness-sync`` (0.1.x) non espone una
+        API pubblica per scaricare il solo file FDS "sport record" già
+        decifrato. Qui si accede quindi ad attributi privati del client
+        (``_fds_service``, ``_session``, ``_timeout``, ``_cache`` e
+        ``_build_context``). Se la libreria cambiasse versione, questo metodo
+        è il punto unico da rivedere: verificare prima se esiste una API
+        pubblica equivalente (es. su ``ActivityFdsService``).
+        """
+
+        service = self._client._fds_service  # noqa: SLF001 - vedi docstring
 
         context = service._build_context(source_activity)
 
