@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from mifitness_analyzer.parsers.swimming_decoder import (
     reconstruct_heart_rate,
     reconstruct_swim_lengths,
@@ -72,6 +74,16 @@ def render_swimming_report(header, segment, records) -> str:
     lines.append("ALLENAMENTO NUOTO")
     lines.append("=" * 50)
 
+    # Dati grezzi del payload FDS decodificato
+    start_datetime = datetime.fromtimestamp(
+        header.timestamp,
+        tz=timezone(timedelta(minutes=header.timezone_offset_minutes)),
+    )
+    lines.append(
+        f"Timestamp: {start_datetime.strftime('%d/%m/%Y %H:%M:%S')}"
+    )
+    lines.append(f"Record decodificati: {len(records)}")
+
     lines.append(f"Distanza: {total_distance:.0f} m")
     lines.append(f"Vasche: {len(swim_lengths)}")
     lines.append(
@@ -116,7 +128,33 @@ def render_swimming_report(header, segment, records) -> str:
             f"Media: {sum(bpm_values) / len(bpm_values):.1f} bpm"
         )
     else:
-        lines.append("Dati non disponibili.")
+        lines.append("Nessun campione HR disponibile.")
+
+    # Statistiche aggregate delle vasche
+    lines.append("")
+    lines.append("STATISTICHE AGGREGATE VASCHE")
+    lines.append("-" * 50)
+
+    if swim_lengths:
+        durations = [
+            length.duration_seconds for length in swim_lengths
+        ]
+        distances = [
+            length.distance_meters for length in swim_lengths
+        ]
+
+        lines.append(
+            f"Durata vasca - min: {_format_duration(min(durations))} | "
+            f"max: {_format_duration(max(durations))} | "
+            f"media: {_format_duration(sum(durations) / len(durations))}"
+        )
+        lines.append(
+            f"Distanza vasca - min: {min(distances):.0f} m | "
+            f"max: {max(distances):.0f} m | "
+            f"media: {sum(distances) / len(distances):.1f} m"
+        )
+    else:
+        lines.append("Nessuna vasca ricostruita.")
 
     # Dettaglio vasche e intervalli
     lines.append("")

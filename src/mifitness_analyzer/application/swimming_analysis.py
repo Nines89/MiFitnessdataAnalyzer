@@ -16,9 +16,11 @@ class SwimmingAnalysisApplication:
     def activities_for_date(self, target_date: date) -> list[Activity]:
         return self._catalog.for_date(target_date)
 
+    SUPPORTED_SPORTS = frozenset({"swim", "swimming"})
+
     def analyze(self, activity: Activity) -> str:
-        sport = activity.sport.strip().casefold()
-        if sport not in {"swim", "swimming"}:
+        sport = (activity.sport or "").strip().casefold()
+        if sport not in self.SUPPORTED_SPORTS:
             raise ValueError(
                 f"Sport non supportato dall'analisi attuale: "
                 f"{activity.sport}. Supportato: swimming."

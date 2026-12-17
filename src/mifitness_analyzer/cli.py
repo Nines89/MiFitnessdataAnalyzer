@@ -81,7 +81,9 @@ def main():
     print("=" * 40)
 
     while True:
-        date_input = "16/12/2026"# input("\nInserisci la data dell'allenamento (GG/MM/AAAA): ")
+        # NOTE: data fissa usata volontariamente per test rapidi in CLI.
+        date_input = "16/12/2026"  # TODO: ripristinare input() al termine dei test
+        # date_input = input("\nInserisci la data dell'allenamento (GG/MM/AAAA): ")
 
         try:
             target_date = parse_date(date_input)
@@ -93,16 +95,20 @@ def main():
     client = MiFitnessClient(password_provider=getpass)
     application = SwimmingAnalysisApplication(client)
 
-    print("\nRicerca attivit?? in corso...")
+    print("\nRicerca attività in corso...")
     activities = application.activities_for_date(target_date)
 
     if not activities:
-        print("Nessuna attivit?? trovata nella data selezionata.")
+        print("Nessuna attività trovata nella data selezionata.")
         return
 
     print_activities(activities)
 
     selected_activity = select_activity(activities)
+
+    if selected_activity is None:
+        print("Nessuna attività selezionata.")
+        return
 
     print("\nATTIVITÀ SELEZIONATA")
     print(
@@ -111,8 +117,17 @@ def main():
         f"{selected_activity.duration_formatted}"
     )
 
-    report = application.analyze(selected_activity)
+    try:
+        report = application.analyze(selected_activity)
+    except Exception as exc:
+        print(f"\nErrore durante l'analisi dell'attività: {exc}")
+        return
+
     print(report, end="")
 
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nOperazione interrotta dall'utente.")
