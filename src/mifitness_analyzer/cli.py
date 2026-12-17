@@ -81,7 +81,7 @@ def main():
     print("=" * 40)
 
     while True:
-        date_input = input("\nInserisci la data dell'allenamento (GG/MM/AAAA): ")
+        date_input = "16/12/2026"# input("\nInserisci la data dell'allenamento (GG/MM/AAAA): ")
 
         try:
             target_date = parse_date(date_input)

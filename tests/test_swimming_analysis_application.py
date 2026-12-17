@@ -43,6 +43,20 @@ class TestSwimmingAnalysisApplication(unittest.TestCase):
         self.assertIn("Record decodificati: 0", report)
         client.get_activity_detail.assert_called_once_with(source)
 
+    def test_rejects_unsupported_sport_before_fetching_detail(self):
+        client = Mock()
+        application = SwimmingAnalysisApplication(client)
+        running = SimpleNamespace(
+            activity_id="run-1",
+            sport="running",
+        )
+
+        with self.assertRaisesRegex(ValueError, "Sport non supportato.*running"):
+            application.analyze(running)
+
+        client.get_activity_detail.assert_not_called()
+        client.get_decrypted_sport_record.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

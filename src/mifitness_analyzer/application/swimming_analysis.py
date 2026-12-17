@@ -17,6 +17,13 @@ class SwimmingAnalysisApplication:
         return self._catalog.for_date(target_date)
 
     def analyze(self, activity: Activity) -> str:
+        sport = activity.sport.strip().casefold()
+        if sport not in {"swim", "swimming"}:
+            raise ValueError(
+                f"Sport non supportato dall'analisi attuale: "
+                f"{activity.sport}. Supportato: swimming."
+            )
+
         source_activity = self._catalog.source_for(activity.activity_id)
         decoded = self._workflow.decode(activity, source_activity)
         return render_swimming_report(

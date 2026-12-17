@@ -1,280 +1,172 @@
-from contextlib import redirect_stdout
-from io import StringIO
-
 from mifitness_analyzer.parsers.swimming_decoder import (
-    decode_swimming_marker,
     reconstruct_heart_rate,
     reconstruct_swim_lengths,
 )
+from mifitness_analyzer.analysis.swimming_analysis import (
+    calculate_intervals,
+)
+
+
+def _format_duration(seconds: float) -> str:
+    """Formatta una durata in HH:MM:SS oppure MM:SS."""
+
+    total_seconds = round(seconds)
+    minutes, seconds = divmod(total_seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+
+    if hours:
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+    return f"{minutes:02d}:{seconds:02d}"
+
+
+def _format_pace(duration_seconds: float, distance_meters: float) -> str:
+    """Calcola il passo medio in formato MM:SS/100m."""
+
+    if distance_meters <= 0:
+        return "-"
+
+    pace_seconds = duration_seconds / distance_meters * 100
+
+    return f"{_format_duration(pace_seconds)}/100m"
 
 
 def render_swimming_report(header, segment, records) -> str:
-    """Build the human-readable swimming analysis report."""
-    output = StringIO()
-    with redirect_stdout(output):
-        _write_swimming_report(header, segment, records)
-    return output.getvalue()
+    """Genera un report leggibile dell'allenamento di nuoto."""
 
+    lines = []
 
-def _write_swimming_report(header, segment, records) -> None:
-    print(f"Timestamp: {header.timestamp}")
-    print(f"Timezone offset: {header.timezone_offset_minutes} minuti")
-    print(f"Versione FDS: {header.version}")
-    print(f"Sport type: {header.sport_type}")
-    print(f"Data valid: {header.data_valid.hex(' ')}")
-    print(f"Dimensione body: {len(header.body_data)} byte")
-    print(f"Record dichiarati: {segment.record_count}")
-    print(f"Timestamp segmento: {segment.start_timestamp}")
-    print(f"Dimensione record data: {len(segment.records_data)} byte")
-
-    print("\nVALORI DISTINTI DEI RECORD FDS:")
-
-    for field in (
-            "style",
-            "pace",
-            "swolf",
-            "distance_meters",
-            "stroke_rate",
-    ):
-        values = sorted(
-            {
-                getattr(record, field)
-                for record in records
-                if record.flag == 0
-                   and getattr(record, field) is not None
-            }
-        )
-
-        print(f"{field}: {values}")
-        print("#########################################################")
-
-    from collections import Counter
-
-    style_counts = Counter(
-        record.style
-            for record in records
-            if record.flag == 0
-    )
-
-    print("\nDISTRIBUZIONE STILI:")
-    for style, count in sorted(style_counts.items()):
-        print(f"Style {style}: {count} vasche")
-    print("#########################################################")
-
-    print(f"Record decodificati: {len(records)}")
-    print(f"Vasche (flag 0): {sum(r.flag == 0 for r in records)}")
-    print(f"Marker (flag 1): {sum(r.flag == 1 for r in records)}")
-
-    print("\nRICOSTRUZIONE FREQUENZA CARDIACA...")
-
+    # Ricostruzione dati
     heart_rate_samples = reconstruct_heart_rate(
         records,
         start_timestamp=header.timestamp,
     )
 
-    timestamps = [sample.timestamp for sample in heart_rate_samples]
-
-    gaps = [
-        timestamps[i] - timestamps[i - 1] - 1
-        for i in range(1, len(timestamps))
-        if timestamps[i] - timestamps[i - 1] > 1
-    ]
-
-    if heart_rate_samples:
-        bpm_values = [sample.bpm for sample in heart_rate_samples]
-
-        print(f"Campioni HR validi: {len(heart_rate_samples)}")
-        print(f"HR minima: {min(bpm_values)} bpm")
-        print(f"HR massima: {max(bpm_values)} bpm")
-        print(f"HR media: {sum(bpm_values) / len(bpm_values):.1f} bpm")
-        print(f"Primo campione: +{timestamps[0] - header.timestamp} secondi")
-        print(f"Ultimo campione: +{timestamps[-1] - header.timestamp} secondi")
-        print(f"Interruzioni: {len(gaps)}")
-        print(f"Secondi mancanti: {sum(gaps)}")
-    else:
-        print("Nessun campione HR disponibile.")
-
-    print("\nRICOSTRUZIONE VASCHE...")
-
     swim_lengths = reconstruct_swim_lengths(records)
 
-    print(f"Vasche ricostruite: {len(swim_lengths)}")
-    print(
-        f"Distanza totale: "
-        f"{sum(length.distance_meters for length in swim_lengths):.0f} m"
+    swim_lengths = sorted(
+        (length for length in swim_lengths if length.active),
+        key=lambda length: (length.start_time, length.end_time),
+    )
+
+    intervals = calculate_intervals(swim_lengths)
+
+    # Statistiche generali
+    total_distance = sum(
+        length.distance_meters for length in swim_lengths
+    )
+
+    swimming_duration = sum(
+        length.duration_seconds for length in swim_lengths
+    )
+
+    interval_duration = sum(
+        max(0, interval.duration_seconds)
+        for interval in intervals
+    )
+
+    overlap_count = sum(
+        interval.overlaps for interval in intervals
+    )
+
+    lines.append("ALLENAMENTO NUOTO")
+    lines.append("=" * 50)
+
+    lines.append(f"Distanza: {total_distance:.0f} m")
+    lines.append(f"Vasche: {len(swim_lengths)}")
+    lines.append(
+        f"Tempo di nuotata: {_format_duration(swimming_duration)}"
+    )
+    lines.append(
+        f"Tempo tra vasche: {_format_duration(interval_duration)}"
+    )
+    lines.append(
+        f"Passo medio attivo: "
+        f"{_format_pace(swimming_duration, total_distance)}"
     )
 
     if swim_lengths:
-        total_duration = sum(
-            length.duration_seconds for length in swim_lengths
+        observed_duration = (
+            swim_lengths[-1].end_time - swim_lengths[0].start_time
         )
 
-        print(f"Tempo totale stimato di nuotata: {total_duration:.1f} s")
-        print("\nPRIME 5 VASCHE:")
+        lines.append(
+            f"Finestra osservata: {_format_duration(observed_duration)}"
+        )
 
-        for index, length in enumerate(swim_lengths[:5], start=1):
-            print(
-                f"{index:02d} | "
-                f"inizio=+{length.start_time - header.timestamp:.2f}s | "
-                f"fine=+{length.end_time - header.timestamp:.2f}s | "
-                f"durata={length.duration_seconds:.2f}s | "
-                f"distanza={length.distance_meters:.0f}m"
+    if overlap_count:
+        lines.append(
+            f"ATTENZIONE: {overlap_count} intervalli con sovrapposizioni."
+        )
+
+    # Frequenza cardiaca
+    lines.append("")
+    lines.append("FREQUENZA CARDIACA")
+    lines.append("-" * 50)
+
+    if heart_rate_samples:
+        bpm_values = [
+            sample.bpm for sample in heart_rate_samples
+        ]
+
+        lines.append(f"Campioni validi: {len(bpm_values)}")
+        lines.append(f"Minima: {min(bpm_values)} bpm")
+        lines.append(f"Massima: {max(bpm_values)} bpm")
+        lines.append(
+            f"Media: {sum(bpm_values) / len(bpm_values):.1f} bpm"
+        )
+    else:
+        lines.append("Dati non disponibili.")
+
+    # Dettaglio vasche e intervalli
+    lines.append("")
+    lines.append("DETTAGLIO VASCHE")
+    lines.append("-" * 75)
+
+    if not swim_lengths:
+        lines.append("Nessuna vasca ricostruita.")
+    else:
+        lines.append(
+            f"{'#':>3} | {'Distanza':>9} | {'Nuotata':>10} | "
+            f"{'Passo':>12} | {'Intervallo successivo':>21}"
+        )
+
+        lines.append("-" * 75)
+
+        for index, length in enumerate(swim_lengths):
+            duration = length.duration_seconds
+
+            pace = _format_pace(
+                duration,
+                length.distance_meters,
             )
 
-    #region ANALISI TEMPORALE MARKER FDS
-    print("\nANALISI TEMPORALE MARKER FDS...")
+            if index < len(intervals):
+                interval = intervals[index]
+                gap = interval.duration_seconds
 
-    for record in records:
-        if record.flag != 1:
-            continue
+                if gap < 0:
+                    interval_text = (
+                        f"ANOMALIA {abs(gap):.1f}s"
+                    )
+                else:
+                    interval_text = _format_duration(gap)
+            else:
+                interval_text = "-"
 
-        previous_lengths = [
-            length for length in swim_lengths
-            if length.end_time <= record.timestamp
-        ]
-
-        next_lengths = [
-            length for length in swim_lengths
-            if length.end_time > record.timestamp
-        ]
-
-        previous_length = (
-            previous_lengths[-1] if previous_lengths else None
-        )
-
-        next_length = (
-            next_lengths[0] if next_lengths else None
-        )
-
-        marker_elapsed = record.timestamp - header.timestamp
-
-        previous_end = (
-            previous_length.end_time - header.timestamp
-            if previous_length else None
-        )
-
-        next_start = (
-            next_length.start_time - header.timestamp
-            if next_length else None
-        )
-
-        pause_estimate = (
-            next_start - marker_elapsed
-            if next_start is not None else None
-        )
-
-        print(
-            f"Marker +{marker_elapsed:4d}s | "
-            f"fine precedente +{previous_end if previous_end is not None else '-'}s | "
-            f"inizio successiva +{next_start if next_start is not None else '-'}s | "
-            f"intervallo stimato={pause_estimate if pause_estimate is not None else '-'}s"
-        )
-    #endregion
-    length_records = [
-        record for record in records
-        if record.flag == 0
-    ]
-
-    marker_records = [
-        record for record in records
-        if record.flag == 1
-    ]
-    #region ULTIMO GRUPPO DI 100 METRI
-    print("\nVERIFICA CAMPI MARKER SU TUTTI I GRUPPI:")
-
-    for index, marker in enumerate(marker_records):
-        group = length_records[index * 4:(index + 1) * 4]
-
-        if len(group) != 4:
-            continue
-
-        decoded_marker = decode_swimming_marker(marker)
-
-        marker_a = decoded_marker.value_a
-        marker_b = decoded_marker.value_b
-
-        pace_values = [record.pace for record in group]
-        swolf_values = [record.swolf for record in group]
-
-        pace_average = sum(pace_values) / 4
-        swolf_sum = sum(swolf_values)
-
-        print(
-            f"100m {index + 1:02d} | "
-            f"A={marker_a} / pace medio={pace_average:.2f} | "
-            f"B={marker_b} / SWOLF somma={swolf_sum}"
-        )
-    #endregion
-    #region MARKER E GRUPPI DI 4 VASCHE
-    print("\nCORRELAZIONE MARKER E GRUPPI DI 4 VASCHE:")
-
-    for index, marker in enumerate(marker_records):
-        group = length_records[index * 4:(index + 1) * 4]
-
-        styles = [record.style for record in group]
-
-        print(
-            f"Gruppo {index + 1:02d} | "
-            f"stili={styles} | "
-            f"codice marker={decode_swimming_marker(marker).code}"
-        )
-    #endregion
-    # region ANALISI GRUPPI DA 100 METRI
-    print("\nANALISI GRUPPI DA 100 METRI:")
-
-    previous_timestamp = header.timestamp
-
-    for index, marker in enumerate(marker_records):
-        group = length_records[index * 4:(index + 1) * 4]
-
-        if len(group) != 4:
-            continue
-
-        interval = marker.timestamp - previous_timestamp
-
-        avg_pace = sum(r.pace for r in group) / 4
-        avg_swolf = sum(r.swolf for r in group) / 4
-        avg_stroke_rate = sum(r.stroke_rate for r in group) / 4
-
-        estimated_duration = sum(
-            r.pace * r.distance_meters / 100
-                for r in group
-        )
-
-        print(
-            f"100m {index + 1:02d} | "
-            f"marker={decode_swimming_marker(marker)} | "
-            f"intervallo={interval}s | "
-            f"durata stimata={estimated_duration:.1f}s | "
-            f"pace medio={avg_pace:.1f} | "
-            f"SWOLF medio={avg_swolf:.1f} | "
-            f"frequenza media={avg_stroke_rate:.1f}"
-        )
-
-        previous_timestamp = marker.timestamp
-    #endregion
-    #region STATISTICHE AGGREGATE VASCHE
-    print("\nSTATISTICHE AGGREGATE VASCHE:")
-
-    active_records = [
-        record for record in records
-        if record.flag == 0
-    ]
-
-    for field in ("pace", "swolf", "stroke_rate", "strokes", "calories"):
-        values = [
-            getattr(record, field)
-            for record in active_records
-            if getattr(record, field) is not None
-        ]
-
-        if values:
-            print(
-                f"{field}: "
-                f"min={min(values)}, "
-                f"max={max(values)}, "
-                f"media={sum(values) / len(values):.2f}, "
-                f"somma={sum(values)}"
+            lines.append(
+                f"{index + 1:>3} | "
+                f"{length.distance_meters:>7.0f} m | "
+                f"{_format_duration(duration):>10} | "
+                f"{pace:>12} | "
+                f"{interval_text:>21}"
             )
-    #endregion
 
+    lines.append("")
+    lines.append(
+        "Nota: gli intervalli indicano il tempo tra la fine di una "
+        "vasca e l'inizio della successiva. Non sono necessariamente "
+        "pause effettive."
+    )
+
+    return "\n".join(lines)
