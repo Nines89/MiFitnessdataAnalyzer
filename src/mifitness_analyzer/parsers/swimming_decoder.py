@@ -116,6 +116,7 @@ def parse_swimming_records(
                 SwimmingRecord(
                     timestamp=timestamp,
                     flag=flag,
+                    raw_data=data[offset:offset + 36],
                     style=data[offset + 5],
                     pace=struct.unpack_from("<H", data, offset + 6)[0],
                     swolf=struct.unpack_from("<H", data, offset + 8)[0],
