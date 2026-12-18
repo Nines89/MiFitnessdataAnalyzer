@@ -28,10 +28,11 @@ class LengthObservation:
 
 @dataclass(frozen=True, slots=True)
 class PauseDetectionConfig:
-    """Configurazione per l'algoritmo di rilevamento pause."""
+    """Configurazione ottimizzata per l'algoritmo di rilevamento pause."""
 
     # Soglia durata per considerare una vasca come potenziale recupero
-    rest_threshold: float = 35.0
+    # Abbassata a 33s per catturare recuperi brevi (32-34s)
+    rest_threshold: float = 33.0
 
     # Soglia per considerare una vasca "normale" (senza recupero)
     normal_threshold: float = 32.0
@@ -40,7 +41,8 @@ class PauseDetectionConfig:
     exclude_first_n: int = 1
 
     # Escludere le ultime N vasche (defaticamento)
-    exclude_last_n: int = 0
+    # Impostato a 3 per evitare falsi positivi nelle vasche finali
+    exclude_last_n: int = 3
 
 
 def detect_rest_periods(
@@ -73,7 +75,7 @@ def detect_rest_periods(
     for i, obs in enumerate(observations):
         is_rest = False
 
-        # Regola 1: durata > soglia
+        # Regola 1: durata > soglia (33s invece di 35s)
         if obs.duration > config.rest_threshold:
             # Regola 2: esclusione prime vasche (riscaldamento)
             if obs.number <= config.exclude_first_n:
