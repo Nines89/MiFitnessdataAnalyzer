@@ -10,17 +10,16 @@ from mifitness_analyzer.analysis.swim_pause_detection import (
     LengthObservation,
     PauseDetectionConfig,
     detect_rest_periods,
-    evaluate_detection,
+    evaluate_detection, estimate_rest_duration,
 )
 
-# Etichette di riferimento: recuperi effettuati DOPO queste vasche.
 RESTS_AFTER = {
     "10/12/2026": {
-        8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40
+       8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40
     },
     "13/12/2026": set(),
-    "16/12/2026": {
-        8, 10, 12, 14, 16, 20, 24, 28, 32, 36
+    "18/12/2026": {
+        8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40
     },
 }
 
@@ -32,7 +31,7 @@ def load_session(date_text, catalog, workflow):
     swimming_activities = [
         activity for activity in activities
         if (activity.sport or "").strip().casefold()
-           in {"swim", "swimming"}
+           in {"swim", "swimming", "pool_swimming"}
     ]
 
     if len(swimming_activities) != 1:
@@ -125,7 +124,7 @@ def load_session(date_text, catalog, workflow):
 
 def print_detection_results(title, observations, predicted_flags):
     print(f"\n{title}")
-    print("-" * 85)
+    print("-" * 105)
 
     # Matrice di confusione
     metrics = evaluate_detection(observations, predicted_flags)
@@ -137,23 +136,42 @@ def print_detection_results(title, observations, predicted_flags):
         f"{metrics['accuracy'] * 100:11.1f}%"
     )
 
+    # Stima durate delle pause
+    rest_durations = estimate_rest_duration(observations, predicted_flags)
+
     # Dettaglio vasche rilevate
     print("\nDettaglio rilevamento:")
     print(
         f"{'Vasca':>5} {'Durata':>7} {'Predetto':>9} "
-        f"{'Reale': >9} {'Match': >6}"
+        f"{'Reale':>9} {'Match':>6} {'Durata Pausa':>13}"
     )
 
-    for obs, predicted in zip(observations, predicted_flags):
+    for obs, predicted, rest_dur in zip(observations, predicted_flags, rest_durations):
         actual = obs.has_rest_after
         match = "✓" if predicted == actual else "✗"
         pred_label = "SÌ" if predicted else "NO"
         real_label = "SÌ" if actual else "NO"
 
+        if rest_dur is not None:
+            rest_label = f"{rest_dur:.1f}s"
+        else:
+            rest_label = "-"
+
         print(
             f"{obs.number:5d} {obs.duration:7.1f} "
-            f"{pred_label:>9} {real_label:>9} {match:>6}"
+            f"{pred_label:>9} {real_label:>9} {match:>6} "
+            f"{rest_label:>13}"
         )
+
+    # Riepilogo pause
+    valid_rests = [d for d in rest_durations if d is not None]
+    if valid_rests:
+        print(f"\nRiepilogo pause rilevate:")
+        print(f"  Numero pause: {len(valid_rests)}")
+        print(f"  Durata media: {sum(valid_rests) / len(valid_rests):.1f}s")
+        print(f"  Durata minima: {min(valid_rests):.1f}s")
+        print(f"  Durata massima: {max(valid_rests):.1f}s")
+        print(f"  Durata totale: {sum(valid_rests):.1f}s")
 
 
 def main():
@@ -161,11 +179,12 @@ def main():
     catalog = ActivityCatalog(client)
     workflow = SwimmingActivityWorkflow(client)
 
+    # Configurazione adattiva:
+    # 20% di tolleranza, esclude 1 vasca iniziale e 3 finali
     config = PauseDetectionConfig(
-        rest_threshold=35.0,
-        normal_threshold=32.0,
+        threshold_pct=24.0,
         exclude_first_n=1,
-        exclude_last_n=0,
+        exclude_last_n=3,
     )
 
     all_observations = []
@@ -176,13 +195,13 @@ def main():
             date_text, catalog, workflow
         )
 
-        # Rileva pause
+        # Rileva pause con logica adattiva
         predicted_flags = detect_rest_periods(observations, config)
 
         # Mostra risultati per sessione
         date_formatted = activity.start_time.strftime("%d/%m/%Y")
         print_detection_results(
-            f"RILEVAMENTO PAUSE - {date_formatted}",
+            f"RILEVAMENTO PAUSE ADATTIVO - {date_formatted}",
             observations,
             predicted_flags,
         )
@@ -192,7 +211,7 @@ def main():
 
     # Risultato complessivo
     print_detection_results(
-        "RILEVAMENTO PAUSE - TUTTI GLI ALLENAMENTI",
+        "RILEVAMENTO PAUSE ADATTIVO - TUTTI GLI ALLENAMENTI",
         all_observations,
         all_predicted,
     )

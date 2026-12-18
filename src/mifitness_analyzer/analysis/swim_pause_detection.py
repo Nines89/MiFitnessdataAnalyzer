@@ -1,151 +1,213 @@
 """
 Rilevamento automatico delle pause durante gli allenamenti di nuoto.
 
-L'algoritmo identifica le pause analizzando la durata delle vasche e il contesto
-temporale, distinguendo tra:
-- Pause effettive (recuperi tra serie)
-- Riscaldamento (prima vasca)
-- Defaticamento (ultime vasche)
-- Serie specifiche (vasche lunghe consecutive)
+L'algoritmo identifica le pause analizzando la durata delle vasche in modo adattivo,
+confrontando ogni vasca con quelle adiacenti per rilevare anomalie temporali relative
+al ritmo del blocco corrente, invece di usare soglie assolute.
 """
 
-from dataclasses import dataclass
+from mifitness_analyzer.sports.swimming.models import SwimLength
 
 
-@dataclass(frozen=True, slots=True)
-class LengthObservation:
-    """Osservazione di una singola vasca."""
-
-    date: str
-    number: int
-    duration: float
-    strokes: int | None
-    stroke_rate: float | None
-    hr_avg: float | None
-    timestamp_delta: float | None
-    has_rest_after: bool
-
-
-@dataclass(frozen=True, slots=True)
 class PauseDetectionConfig:
-    """Configurazione ottimizzata per l'algoritmo di rilevamento pause."""
+    """Configurazione per l'algoritmo di rilevamento pause adattivo."""
 
-    # Soglia durata per considerare una vasca come potenziale recupero
-    # Abbassata a 33s per catturare recuperi brevi (32-34s)
-    rest_threshold: float = 33.0
+    def __init__(
+        self,
+        threshold_pct: float = 24.0,
+        exclude_first_n: int = 1,
+        exclude_last_n: int = 3,
+    ):
+        self.threshold_pct = threshold_pct
 
-    # Soglia per considerare una vasca "normale" (senza recupero)
-    normal_threshold: float = 32.0
+        self.exclude_first_n = exclude_first_n
 
-    # Escludere le prime N vasche (riscaldamento)
-    exclude_first_n: int = 1
-
-    # Escludere le ultime N vasche (defaticamento)
-    # Impostato a 3 per evitare falsi positivi nelle vasche finali
-    exclude_last_n: int = 3
+        self.exclude_last_n = exclude_last_n
 
 
 def detect_rest_periods(
-    observations: list[LengthObservation],
+    lengths: list[SwimLength],
     config: PauseDetectionConfig | None = None,
 ) -> list[bool]:
     """
-    Identifica le pause durante l'allenamento.
+    Identifica le pause durante l'allenamento con logica adattiva.
+
+    Una vasca è considerata "con pausa" se la sua durata supera del `threshold_pct`%
+    la durata di ALMENO UNA delle vasche adiacenti valide (precedente o successiva).
 
     Args:
-        observations: Lista di osservazioni delle vasche
+        lengths: Lista di SwimLength (vasche attive)
         config: Configurazione dell'algoritmo (opzionale)
 
     Returns:
-        Lista di booleani dove True indica che la vasca è seguita da una pausa
-
-    Strategia:
-    1. Vasca > rest_threshold → potenziale recupero
-    2. Se è tra le prime N vasche → riscaldamento (non recupero)
-    3. Se è tra le ultime N vasche → defaticamento (non recupero)
-    4. Se è seguita da vasca normale (< normal_threshold) → recupero confermato
-    5. Se è seguita da altra vasca lunga → serie specifica (non recupero)
+        Lista di booleani dove True indica che la vasca contiene una pausa
     """
     if config is None:
         config = PauseDetectionConfig()
 
-    rest_flags = []
-    total_vasche = len(observations)
+    is_rest = [False] * len(lengths)
+    total_vasche = len(lengths)
 
-    for i, obs in enumerate(observations):
-        is_rest = False
+    for i in range(total_vasche):
+        # Esclusione prime e ultime vasche (riscaldamento/defaticamento)
+        if i < config.exclude_first_n:
+            is_rest[i] = False
+            continue
+        if i >= total_vasche - config.exclude_last_n:
+            is_rest[i] = False
+            continue
 
-        # Regola 1: durata > soglia (33s invece di 35s)
-        if obs.duration > config.rest_threshold:
-            # Regola 2: esclusione prime vasche (riscaldamento)
-            if obs.number <= config.exclude_first_n:
-                is_rest = False
-            # Regola 3: esclusione ultime vasche (defaticamento)
-            elif obs.number > total_vasche - config.exclude_last_n:
-                is_rest = False
-            else:
-                # Regola 4: contesto temporale
-                next_obs = observations[i + 1] if i + 1 < total_vasche else None
+        current_duration = lengths[i].duration_seconds
 
-                if next_obs is None:
-                    # Ultima vasca → recupero
-                    is_rest = True
-                elif next_obs.duration < config.normal_threshold:
-                    # Seguita da vasca normale → recupero
-                    is_rest = True
-                elif next_obs.duration > config.rest_threshold:
-                    # Seguita da altra vasca lunga → serie specifica
-                    is_rest = False
-                else:
-                    # Contesto ambiguo → recupero
-                    is_rest = True
+        # Determina i riferimenti validi
+        # La vasca precedente è un riferimento valido solo se NON è a sua volta una pausa
+        ref_prev = None
+        if i > 0 and not is_rest[i-1]:
+            ref_prev = lengths[i-1].duration_seconds
 
-        rest_flags.append(is_rest)
+        # La vasca successiva è sempre un riferimento valido per il confronto
+        ref_next = None
+        if i + 1 < total_vasche:
+            ref_next = lengths[i+1].duration_seconds
 
-    return rest_flags
+        if ref_prev is None and ref_next is None:
+            continue
+
+        is_anomalous = False
+
+        # Confronto con la vasca precedente
+        if ref_prev is not None:
+            threshold_prev = ref_prev * (1 + config.threshold_pct / 100)
+            if current_duration > threshold_prev:
+                is_anomalous = True
+
+        # Confronto con la vasca successiva
+        if ref_next is not None:
+            threshold_next = ref_next * (1 + config.threshold_pct / 100)
+            if current_duration > threshold_next:
+                is_anomalous = True
+
+        is_rest[i] = is_anomalous
+
+    return is_rest
 
 
-def evaluate_detection(
-    observations: list[LengthObservation],
-    predicted_flags: list[bool],
-) -> dict[str, int]:
+def estimate_rest_duration(
+    lengths: list[SwimLength],
+    is_rest_flags: list[bool],
+) -> list[float | None]:
     """
-    Valuta l'accuratezza del rilevamento rispetto alle annotazioni manuali.
+    Stima la durata della pausa per ogni vasca marcata come pausa.
+
+    Strategia: sottrai dalla durata totale della vasca il tempo
+    "normale" di nuoto, stimato come media delle vasche adiacenti non-pausa.
 
     Args:
-        observations: Osservazioni con annotazioni manuali (has_rest_after)
-        predicted_flags: Flag predetti dall'algoritmo
+        lengths: Lista di SwimLength
+        is_rest_flags: Lista di booleani che indicano quali vasche hanno pausa
 
     Returns:
-        Dizionario con VP, FP, FN, VN e accuratezza
+        Lista di durate stimate delle pause (None se non è una pausa o se
+        non ci sono riferimenti validi)
     """
-    if len(observations) != len(predicted_flags):
+    if len(lengths) != len(is_rest_flags):
         raise ValueError(
-            f"Lunghezze diverse: {len(observations)} osservazioni, "
-            f"{len(predicted_flags)} predizioni"
+            f"Lunghezze diverse: {len(lengths)} lunghezze, "
+            f"{len(is_rest_flags)} flag"
         )
 
-    tp = fp = fn = tn = 0
+    rest_durations = []
 
-    for obs, predicted in zip(observations, predicted_flags):
-        actual = obs.has_rest_after
+    for i, (length, is_rest) in enumerate(zip(lengths, is_rest_flags)):
+        if not is_rest:
+            rest_durations.append(None)
+            continue
 
-        if actual and predicted:
-            tp += 1
-        elif not actual and predicted:
-            fp += 1
-        elif actual and not predicted:
-            fn += 1
+        # Raccogli durate delle vasche adiacenti non-pausa
+        adjacent_durations = []
+
+        # Precedente (se non è pausa)
+        if i > 0 and not is_rest_flags[i - 1]:
+            adjacent_durations.append(lengths[i - 1].duration_seconds)
+
+        # Successiva (se non è pausa)
+        if i + 1 < len(lengths) and not is_rest_flags[i + 1]:
+            adjacent_durations.append(lengths[i + 1].duration_seconds)
+
+        if not adjacent_durations:
+            rest_durations.append(None)
+            continue
+
+        # Tempo normale di nuoto = media delle vasche adiacenti
+        normal_swim_time = sum(adjacent_durations) / len(adjacent_durations)
+
+        # Durata pausa = durata totale - tempo normale
+        rest_duration = length.duration_seconds - normal_swim_time
+
+        # Assicurati che sia non negativa
+        rest_durations.append(max(0.0, rest_duration))
+
+    return rest_durations
+
+
+def split_lengths_with_pauses(
+    lengths: list[SwimLength],
+    is_rest_flags: list[bool],
+    rest_durations: list[float | None],
+) -> list[SwimLength]:
+    """
+    Divide le vasche lunghe in due parti: nuoto attivo e pausa.
+
+    Per ogni vasca marcata come pausa, crea due SwimLength:
+    1. La parte attiva (nuoto vero)
+    2. La parte di pausa (active=False)
+
+    Args:
+        lengths: Lista originale di SwimLength
+        is_rest_flags: Flag delle pause
+        rest_durations: Durate stimate delle pause
+
+    Returns:
+        Lista espansa di SwimLength con pause separate
+    """
+    if len(lengths) != len(is_rest_flags) or len(lengths) != len(rest_durations):
+        raise ValueError("Le liste devono avere la stessa lunghezza")
+
+    result = []
+
+    for i, (length, is_rest, rest_dur) in enumerate(zip(lengths, is_rest_flags, rest_durations)):
+        if not is_rest or rest_dur is None:
+            # Nessuna pausa, mantieni la vasca così com'è
+            result.append(length)
         else:
-            tn += 1
+            # Dividi in nuoto attivo + pausa
+            active_duration = length.duration_seconds - rest_dur
 
-    total = tp + fp + fn + tn
-    accuracy = (tp + tn) / total if total > 0 else 0.0
+            # Vasca attiva
+            active_length = SwimLength(
+                start_time=length.start_time,
+                end_time=length.start_time + active_duration,
+                distance_meters=length.distance_meters,
+                strokes=length.strokes,
+                stroke_rate=length.stroke_rate,
+                calories=length.calories,
+                stroke=length.stroke,
+                active=True,
+            )
 
-    return {
-        "tp": tp,
-        "fp": fp,
-        "fn": fn,
-        "tn": tn,
-        "accuracy": accuracy,
-    }
+            # Pausa
+            pause_length = SwimLength(
+                start_time=active_length.end_time,
+                end_time=length.end_time,
+                distance_meters=0.0,
+                strokes=None,
+                stroke_rate=None,
+                calories=None,
+                stroke=None,
+                active=False,
+            )
+
+            result.append(active_length)
+            result.append(pause_length)
+
+    return result
