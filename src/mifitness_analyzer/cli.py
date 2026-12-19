@@ -78,55 +78,101 @@ def select_activity(activities):
         print("Scelta non valida. Riprova.")
 
 
+def select_post_analysis_action():
+    """Permette di scegliere cosa fare dopo l'analisi."""
+
+    print("\n\nCOSA VUOI FARE?")
+    print("1. Carica su Notion")
+    print("2. Mostra grafici")
+    print("3. Torna alla selezione dell'allenamento")
+    print("4. Torna alla selezione del giorno")
+    print("5. Esci")
+
+    while True:
+        choice = input("\nSeleziona un'opzione (1-5): ")
+
+        if choice in ("1", "2", "3", "4", "5"):
+            return int(choice)
+
+        print("Scelta non valida. Riprova.")
+
+
 def main():
     print("=" * 40)
     print("       MiFitness Analyzer")
     print("=" * 40)
 
-    while True:
-        # NOTE: data fissa usata volontariamente per test rapidi in CLI.
-        date_input = "18/12/2026"  # TODO: ripristinare input() al termine dei test
-        # date_input = input("\nInserisci la data dell'allenamento (GG/MM/AAAA): ")
-
-        try:
-            target_date = parse_date(date_input)
-            break
-        except ValueError as exc:
-            print(f"Errore: {exc}")
-
-    print(f"\nData selezionata: {target_date.strftime('%d/%m/%Y')}")
     client = MiFitnessClient(password_provider=getpass)
     application = SwimmingAnalysisApplication(client)
 
-    print("\nRicerca attività in corso...")
-    activities = application.activities_for_date(target_date)
+    while True:
+        # NOTE: data fissa usata volontariamente per test rapidi in CLI.
+        # date_input = "18/12/2026"
+        date_input = input("\nInserisci la data dell'allenamento (GG/MM/AAAA): ")
 
-    if not activities:
-        print("Nessuna attività trovata nella data selezionata.")
-        return
+        try:
+            target_date = parse_date(date_input)
+        except ValueError as exc:
+            print(f"Errore: {exc}")
+            continue
 
-    print_activities(activities)
+        print(f"\nData selezionata: {target_date.strftime('%d/%m/%Y')}")
+        print("\nRicerca attività in corso...")
 
-    selected_activity = select_activity(activities)
+        activities = application.activities_for_date(target_date)
 
-    if selected_activity is None:
-        print("Nessuna attività selezionata.")
-        return
+        if not activities:
+            print("Nessuna attività trovata nella data selezionata.")
+            continue
 
-    print("\nATTIVITÀ SELEZIONATA")
-    print(
-        f"{selected_activity.sport} | "
-        f"{selected_activity.start_time.strftime('%H:%M')} | "
-        f"{selected_activity.duration_formatted}"
-    )
+        print_activities(activities)
 
-    try:
-        report = application.analyze(selected_activity)
-    except Exception as exc:
-        print(f"\nErrore durante l'analisi dell'attività: {exc}")
-        return
+        while True:
+            selected_activity = select_activity(activities)
 
-    print(report, end="")
+            if selected_activity is None:
+                print("Nessuna attività selezionata.")
+                break
+
+            print("\nATTIVITÀ SELEZIONATA")
+            print(
+                f"{selected_activity.sport} | "
+                f"{selected_activity.start_time.strftime('%H:%M')} | "
+                f"{selected_activity.duration_formatted}"
+            )
+
+            try:
+                report = application.analyze(selected_activity)
+            except Exception as exc:
+                print(f"\nErrore durante l'analisi dell'attività: {exc}")
+                continue
+
+            print(report, end="")
+
+            while True:
+                action = select_post_analysis_action()
+
+                if action == 1:
+                    print("\nCaricamento su Notion non ancora implementato.")
+
+                elif action == 2:
+                    print("\nVisualizzazione grafici non ancora implementata.")
+
+                elif action == 3:
+                    break
+
+                elif action == 4:
+                    break
+
+                elif action == 5:
+                    print("\nChiusura MiFitness Analyzer.")
+                    return
+
+            if action == 4:
+                break
+
+            if action == 3:
+                continue
 
 
 if __name__ == "__main__":

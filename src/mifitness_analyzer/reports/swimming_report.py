@@ -6,9 +6,7 @@ from mifitness_analyzer.parsers.swimming_decoder import (
     reconstruct_heart_rate,
     reconstruct_swim_lengths,
 )
-from mifitness_analyzer.analysis.swimming_analysis import (
-    calculate_intervals,
-)
+
 from mifitness_analyzer.analysis.swim_pause_detection import (
     detect_rest_periods,
     estimate_rest_duration,
@@ -42,11 +40,10 @@ def _format_pace(duration_seconds: float, distance_meters: float) -> str:
 
 def render_swimming_report(
     header,
-    segment,
     records,
     duration_seconds: int,
 ) -> str:
-    """Genera un report tecnico leggibile dell'allenamento di nuoto."""
+    """Genera un report leggibile dell'allenamento di nuoto."""
 
     lines = []
 
@@ -70,33 +67,10 @@ def render_swimming_report(
         is_rest_flags,
     )
 
-    intervals = calculate_intervals(swim_lengths)
-
     # Statistiche generali
     total_distance = sum(
         length.distance_meters for length in swim_lengths
     )
-
-    swimming_duration = sum(
-        length.duration_seconds for length in swim_lengths
-    )
-
-    interval_duration = sum(
-        max(0, interval.duration_seconds)
-        for interval in intervals
-    )
-
-    overlap_count = sum(
-        interval.overlaps for interval in intervals
-    )
-
-    rest_count = sum(is_rest_flags)
-
-    rest_lengths = [
-        index + 1
-        for index, is_rest in enumerate(is_rest_flags)
-        if is_rest
-    ]
 
     estimated_rest_durations = [
         duration
@@ -104,12 +78,6 @@ def render_swimming_report(
         if duration is not None
     ]
 
-    total_estimated_rest = sum(estimated_rest_durations)
-    average_estimated_rest = (
-        total_estimated_rest / len(estimated_rest_durations)
-        if estimated_rest_durations
-        else None
-    )
 
     start_datetime = datetime.fromtimestamp(
         header.timestamp,

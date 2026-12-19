@@ -32,7 +32,6 @@ class SwimmingAnalysisApplication:
         decoded = self._workflow.decode(activity, source_activity)
         return render_swimming_report(
             decoded.header,
-            decoded.segment,
             decoded.records,
             activity.duration_seconds,
         )

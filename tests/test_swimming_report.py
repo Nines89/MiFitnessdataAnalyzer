@@ -22,7 +22,7 @@ class TestSwimmingReport(unittest.TestCase):
             records_data=b"",
         )
 
-        report = render_swimming_report(header, segment, ())
+        report = render_swimming_report(header, ())
 
         self.assertIn("Record decodificati: 0", report)
         self.assertIn("Nessun campione HR disponibile.", report)
