@@ -1,3 +1,6 @@
+# analysis/swim_pause_detection.py
+
+
 """
 Rilevamento automatico delle pause durante gli allenamenti di nuoto.
 

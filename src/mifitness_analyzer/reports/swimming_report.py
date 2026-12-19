@@ -1,3 +1,5 @@
+# reports/swimming_report.py
+
 from datetime import datetime, timedelta, timezone
 
 from mifitness_analyzer.parsers.swimming_decoder import (
@@ -6,6 +8,10 @@ from mifitness_analyzer.parsers.swimming_decoder import (
 )
 from mifitness_analyzer.analysis.swimming_analysis import (
     calculate_intervals,
+)
+from mifitness_analyzer.analysis.swim_pause_detection import (
+    detect_rest_periods,
+    estimate_rest_duration,
 )
 
 
@@ -33,8 +39,14 @@ def _format_pace(duration_seconds: float, distance_meters: float) -> str:
     return f"{_format_duration(pace_seconds)}/100m"
 
 
-def render_swimming_report(header, segment, records) -> str:
-    """Genera un report leggibile dell'allenamento di nuoto."""
+
+def render_swimming_report(
+    header,
+    segment,
+    records,
+    duration_seconds: int,
+) -> str:
+    """Genera un report tecnico leggibile dell'allenamento di nuoto."""
 
     lines = []
 
@@ -49,6 +61,13 @@ def render_swimming_report(header, segment, records) -> str:
     swim_lengths = sorted(
         (length for length in swim_lengths if length.active),
         key=lambda length: (length.start_time, length.end_time),
+    )
+
+    is_rest_flags = detect_rest_periods(swim_lengths)
+
+    rest_durations = estimate_rest_duration(
+        swim_lengths,
+        is_rest_flags,
     )
 
     intervals = calculate_intervals(swim_lengths)
@@ -71,140 +90,184 @@ def render_swimming_report(header, segment, records) -> str:
         interval.overlaps for interval in intervals
     )
 
-    lines.append("ALLENAMENTO NUOTO")
-    lines.append("=" * 50)
+    rest_count = sum(is_rest_flags)
 
-    # Dati grezzi del payload FDS decodificato
+    rest_lengths = [
+        index + 1
+        for index, is_rest in enumerate(is_rest_flags)
+        if is_rest
+    ]
+
+    estimated_rest_durations = [
+        duration
+        for duration in rest_durations
+        if duration is not None
+    ]
+
+    total_estimated_rest = sum(estimated_rest_durations)
+    average_estimated_rest = (
+        total_estimated_rest / len(estimated_rest_durations)
+        if estimated_rest_durations
+        else None
+    )
+
     start_datetime = datetime.fromtimestamp(
         header.timestamp,
-        tz=timezone(timedelta(minutes=header.timezone_offset_minutes)),
+        tz=timezone(
+            timedelta(minutes=header.timezone_offset_minutes)
+        ),
+    )
+
+
+    # Intestazione
+    lines.append("ALLENAMENTO NUOTO")
+    lines.append("=" * 65)
+    lines.append(
+        f"Data: {start_datetime.strftime('%d/%m/%Y')}"
     )
     lines.append(
-        f"Timestamp: {start_datetime.strftime('%d/%m/%Y %H:%M:%S')}"
+        f"Ora: {start_datetime.strftime('%H:%M')}"
     )
-    lines.append(f"Record decodificati: {len(records)}")
+
+    # Riepilogo
+    lines.append("")
+    lines.append("RIEPILOGO")
+    lines.append("-" * 65)
 
     lines.append(f"Distanza: {total_distance:.0f} m")
+    lines.append(
+        f"Durata: {_format_duration(duration_seconds)}"
+    )
     lines.append(f"Vasche: {len(swim_lengths)}")
     lines.append(
-        f"Tempo di nuotata: {_format_duration(swimming_duration)}"
+        f"Passo medio: "
+        f"{_format_pace(duration_seconds, total_distance)}"
     )
-    lines.append(
-        f"Tempo tra vasche: {_format_duration(interval_duration)}"
-    )
-    lines.append(
-        f"Passo medio attivo: "
-        f"{_format_pace(swimming_duration, total_distance)}"
-    )
-
-    if swim_lengths:
-        observed_duration = (
-            swim_lengths[-1].end_time - swim_lengths[0].start_time
-        )
-
-        lines.append(
-            f"Finestra osservata: {_format_duration(observed_duration)}"
-        )
-
-    if overlap_count:
-        lines.append(
-            f"ATTENZIONE: {overlap_count} intervalli con sovrapposizioni."
-        )
 
     # Frequenza cardiaca
     lines.append("")
     lines.append("FREQUENZA CARDIACA")
-    lines.append("-" * 50)
+    lines.append("-" * 65)
 
     if heart_rate_samples:
         bpm_values = [
             sample.bpm for sample in heart_rate_samples
         ]
 
-        lines.append(f"Campioni validi: {len(bpm_values)}")
+        lines.append(
+            f"Media: {sum(bpm_values) / len(bpm_values):.0f} bpm"
+        )
         lines.append(f"Minima: {min(bpm_values)} bpm")
         lines.append(f"Massima: {max(bpm_values)} bpm")
-        lines.append(
-            f"Media: {sum(bpm_values) / len(bpm_values):.1f} bpm"
-        )
     else:
         lines.append("Nessun campione HR disponibile.")
 
-    # Statistiche aggregate delle vasche
+
+    # Efficienza
     lines.append("")
-    lines.append("STATISTICHE AGGREGATE VASCHE")
-    lines.append("-" * 50)
+    lines.append("EFFICIENZA")
+    lines.append("-" * 65)
 
     if swim_lengths:
-        durations = [
-            length.duration_seconds for length in swim_lengths
-        ]
-        distances = [
-            length.distance_meters for length in swim_lengths
+        strokes = [
+            length.strokes
+            for length in swim_lengths
+            if length.strokes is not None
         ]
 
-        lines.append(
-            f"Durata vasca - min: {_format_duration(min(durations))} | "
-            f"max: {_format_duration(max(durations))} | "
-            f"media: {_format_duration(sum(durations) / len(durations))}"
-        )
-        lines.append(
-            f"Distanza vasca - min: {min(distances):.0f} m | "
-            f"max: {max(distances):.0f} m | "
-            f"media: {sum(distances) / len(distances):.1f} m"
-        )
+        swolf_values = [
+            length.swolf
+            for length, is_rest in zip(swim_lengths, is_rest_flags)
+            if length.swolf is not None and not is_rest
+        ]
+
+        if strokes:
+            lines.append(
+                f"Bracciate totali: {sum(strokes)}"
+            )
+            lines.append(
+                f"Media per vasca: {sum(strokes) / len(strokes):.1f}"
+            )
+
+        if swolf_values:
+            lines.append(
+                f"SWOLF - min: {min(swolf_values)} | "
+                f"media: {sum(swolf_values) / len(swolf_values):.1f} | "
+                f"max: {max(swolf_values)}"
+            )
+
     else:
-        lines.append("Nessuna vasca ricostruita.")
+        lines.append("Nessuna vasca disponibile.")
 
-    # Dettaglio vasche e intervalli
+
+    # Dettaglio allenamento
     lines.append("")
-    lines.append("DETTAGLIO VASCHE")
+    lines.append("DETTAGLIO ALLENAMENTO")
     lines.append("-" * 75)
 
     if not swim_lengths:
         lines.append("Nessuna vasca ricostruita.")
     else:
         lines.append(
-            f"{'#':>3} | {'Distanza':>9} | {'Nuotata':>10} | "
-            f"{'Passo':>12} | {'Intervallo successivo':>21}"
+            f"{'#':>3} | {'Tipo':<18} | {'Tempo':>7} | "
+            f"{'Passo/100m':>11} | {'Br.':>5} | {'SWOLF':>5}"
         )
 
         lines.append("-" * 75)
 
-        for index, length in enumerate(swim_lengths):
-            duration = length.duration_seconds
+
+        for index, (length, is_rest, rest_duration) in enumerate(
+            zip(swim_lengths, is_rest_flags, rest_durations),
+            start=1,
+        ):
+            swim_duration = length.duration_seconds
+
+            if is_rest and rest_duration is not None:
+                swim_duration = max(
+                    0.0,
+                    swim_duration - rest_duration,
+                )
 
             pace = _format_pace(
-                duration,
+                swim_duration,
                 length.distance_meters,
             )
 
-            if index < len(intervals):
-                interval = intervals[index]
-                gap = interval.duration_seconds
-
-                if gap < 0:
-                    interval_text = (
-                        f"ANOMALIA {abs(gap):.1f}s"
-                    )
-                else:
-                    interval_text = _format_duration(gap)
-            else:
-                interval_text = "-"
-
-            lines.append(
-                f"{index + 1:>3} | "
-                f"{length.distance_meters:>7.0f} m | "
-                f"{_format_duration(duration):>10} | "
-                f"{pace:>12} | "
-                f"{interval_text:>21}"
+            strokes = (
+                str(length.strokes)
+                if length.strokes is not None
+                else "—"
             )
 
-    lines.append("")
-    lines.append(
-        "Nota: gli intervalli indicano il tempo tra la fine di una "
-        "vasca e l'inizio della successiva. Non sono necessariamente "
-        "pause effettive."
-    )
+            swolf = (
+                str(length.swolf)
+                if length.swolf is not None
+                else "—"
+            )
+
+            lines.append(
+                f"{index:>3} | "
+                f"{'NUOTO':<18} | "
+                f"{_format_duration(swim_duration):>7} | "
+                f"{pace:>11} | "
+                f"{strokes:>5} | "
+                f"{swolf:>5}"
+            )
+
+            if is_rest:
+                rest_time = (
+                    _format_duration(rest_duration)
+                    if rest_duration is not None
+                    else "—"
+                )
+
+                lines.append(
+                    f"{'':>3} | "
+                    f"{'RECUPERO STIMATO':<18} | "
+                    f"{rest_time:>7} | "
+                    f"{'—':>11} | "
+                    f"{'—':>5} | "
+                    f"{'—':>5}"
+                )
 
     return "\n".join(lines)

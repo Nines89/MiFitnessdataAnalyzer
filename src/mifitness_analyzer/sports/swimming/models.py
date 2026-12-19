@@ -1,3 +1,5 @@
+# sports/swimming/models.py
+
 from dataclasses import dataclass
 
 
@@ -13,6 +15,7 @@ class SwimLength:
     calories: int | None
     stroke: int | None = None
     active: bool = True
+    swolf: int | None = None
 
     @property
     def duration_seconds(self) -> float:

@@ -1,3 +1,6 @@
+# cli.py
+
+
 from getpass import getpass
 
 from mifitness_analyzer.core.date_utils import parse_date
@@ -82,7 +85,7 @@ def main():
 
     while True:
         # NOTE: data fissa usata volontariamente per test rapidi in CLI.
-        date_input = "16/12/2026"  # TODO: ripristinare input() al termine dei test
+        date_input = "18/12/2026"  # TODO: ripristinare input() al termine dei test
         # date_input = input("\nInserisci la data dell'allenamento (GG/MM/AAAA): ")
 
         try:

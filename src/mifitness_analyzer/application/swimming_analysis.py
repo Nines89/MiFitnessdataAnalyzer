@@ -1,3 +1,5 @@
+# application/swimming_analysis.py
+
 from datetime import date
 
 from mifitness_analyzer.application.activity_catalog import ActivityCatalog
@@ -32,4 +34,5 @@ class SwimmingAnalysisApplication:
             decoded.header,
             decoded.segment,
             decoded.records,
+            activity.duration_seconds,
         )

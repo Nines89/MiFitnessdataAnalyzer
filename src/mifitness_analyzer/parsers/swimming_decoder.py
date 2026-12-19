@@ -1,4 +1,6 @@
-﻿import logging
+﻿# parsers/swimming_decoder.py
+
+import logging
 import struct
 from dataclasses import dataclass
 from mifitness_analyzer.sports.swimming.models import (
@@ -226,6 +228,7 @@ def reconstruct_swim_lengths(
                 calories=record.calories,
                 stroke=record.style,
                 active=True,
+                swolf=record.swolf,
             )
         )
 

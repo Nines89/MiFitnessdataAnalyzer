@@ -1,3 +1,5 @@
+# application/swimming_workflow.py
+
 from dataclasses import dataclass
 
 from mifitness_analyzer.core.models import Activity
